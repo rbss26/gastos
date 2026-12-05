@@ -93,6 +93,18 @@ td input{min-width:96px;text-align:right;padding:6px 8px;min-height:36px}
 .chips button.on{background:var(--pri);color:#fff;border-color:var(--pri)}
 @media(prefers-color-scheme:dark){.chips button.on{color:#06201c}}
 
+/* gráfico */
+.chart{display:flex;gap:6px;overflow-x:auto;padding:2px 2px 6px;scroll-behavior:smooth}
+.col{flex:1 0 42px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:170px;cursor:pointer;border-radius:8px;padding:2px 0}
+.col .v{font-size:11px;font-weight:600;margin-bottom:3px}
+.col .st{width:100%;display:flex;flex-direction:column;justify-content:flex-end;border-radius:6px 6px 2px 2px;overflow:hidden;min-height:2px}
+.col .st i{display:block;width:100%}
+.col .a{background:var(--pri)}.col .b{background:color-mix(in srgb,var(--pri) 35%,var(--bd))}
+.col .m{font-size:11px;margin-top:5px;color:var(--mut)}
+.col.sel{background:var(--pri2)}.col.sel .m{color:var(--pri);font-weight:700}
+.legc{display:flex;gap:14px;font-size:12px;color:var(--mut);margin-top:6px}
+.bk{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--bd);font-size:13px}
+
 /* navegação inferior */
 .tabs{position:fixed;left:0;right:0;bottom:0;z-index:10;background:var(--card);border-top:1px solid var(--bd);display:flex;padding:6px max(8px,env(safe-area-inset-left,0px)) calc(6px + env(safe-area-inset-bottom,0px))}
 .tabs button{flex:1;border:0;background:transparent;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:12px;font-weight:600;color:var(--mut);min-height:52px;border-radius:12px}
@@ -127,7 +139,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 </nav>
 
 <dialog id="cfg"><h2>Configurações</h2><div id="cfgbody"></div>
-<div class="form-actions" style="flex-wrap:wrap"><button onclick="addCartao()">+ Cartão</button><button onclick="baixar()">⬇ Backup</button><button onclick="document.getElementById('imp').click()">⬆ Importar</button><button onclick="sair()">Desconectar</button><button class="pri" style="margin-left:auto" onclick="fechaCfg()">Pronto</button></div>
+<div class="form-actions" style="flex-wrap:wrap"><button onclick="addCartao()">+ Cartão</button><button onclick="baixar()">⬇ Baixar arquivo</button><button onclick="document.getElementById('imp').click()">⬆ Importar</button><button onclick="sair()">Desconectar</button><button class="pri" style="margin-left:auto" onclick="fechaCfg()">Pronto</button></div>
 <input id="imp" type="file" accept=".json" class="hide" onchange="importar(this.files[0])"></dialog>
 
 <script>
@@ -180,7 +192,7 @@ const URL_API='https://gastos-sync.rafaelbrss26.workers.dev';
 let SENHA='';try{SENHA=localStorage.getItem('gastos_senha')||''}catch(e){}
 let tmr=null,salvando=false,pend=false;
 function status(msg,warn){const e=$('#st');e.className=warn?'warn':'';e.textContent=msg||('Salvo na nuvem · versão '+S.rev)}
-async function req(method,body){const r=await fetch(URL_API,{method,headers:{'X-Senha':SENHA,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,cache:'no-store'});
+async function req(method,body,q=''){const r=await fetch(URL_API+q,{method,headers:{'X-Senha':SENHA,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,cache:'no-store'});
   if(r.status===401)throw new Error('Senha incorreta');if(!r.ok)throw new Error('Erro '+r.status);return r.json()}
 function marca(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}
   status('Salvando…');clearTimeout(tmr);tmr=setTimeout(enviar,800)}
@@ -217,11 +229,20 @@ document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{aba=b.datase
   for(const t of['p','f','c'])$('#t'+t).classList.toggle('hide',t!==aba);scrollTo(0,0);render()});
 function render(){montaMes();if(aba==='p')rParc();else if(aba==='f')rFat();else rCons()}
 
+// ---------- Gráfico ----------
+const kfmt=v=>v>=1000?(v/1000).toFixed(1).replace('.',',')+'k':String(Math.round(v));
+function grafico(ms,cs){
+  const dados=ms.map(mi=>{let pa=0,tot=0;cs.forEach(c=>{const r=calc(mi,c);pa+=r.pa;tot+=r.tot});return{mi,pa:Math.max(0,Math.min(pa,tot)),out:Math.max(0,tot-pa),tot}});
+  const max=Math.max(1,...dados.map(d=>d.tot));const H=110;
+  return`<div class="card"><h2>Gastos por mês</h2><div class="chart" id="gr">${dados.map(d=>`<div class="col ${String(d.mi)===mesSel?'sel':''}" onclick="mesSel='${d.mi}';render()" title="${lab(d.mi)}: ${brl(d.tot)}">
+   <span class="v num">${d.tot?kfmt(d.tot):''}</span><div class="st" style="height:${d.tot/max*H}px"><i class="b" style="height:${d.out/Math.max(d.tot,1)*100}%"></i><i class="a" style="height:${d.pa/Math.max(d.tot,1)*100}%"></i></div><span class="m">${MES[d.mi%12]}</span></div>`).join('')}</div>
+   <div class="legc"><span><span class="dot" style="background:var(--pri)"></span>Parcelado</span><span><span class="dot" style="background:color-mix(in srgb,var(--pri) 35%,var(--bd))"></span>Outro</span><span style="margin-left:auto">Toque numa barra para ver o mês</span></div></div>`}
+
 // ---------- Resumo ----------
 function rCons(){const ms=mesesLista();
   const chips=`<div class="chips"><button class="${filtro?'':'on'}" onclick="filtro='';rCons()">Todos os cartões</button>${S.cartoes.map(c=>`<button class="${filtro===c.id?'on':''}" onclick="filtro='${c.id}';rCons()">${esc(c.nome)}</button>`).join('')}</div>`;
   const cs=filtro?S.cartoes.filter(c=>c.id===filtro):S.cartoes;
-  let html=chips;
+  let html=chips+grafico(ms,cs);
   if(mesSel!==''){const mi=+mesSel;let pa=0,out=0,tot=0,semFat=0;
     const linhas=cs.map(c=>{const r=calc(mi,c);pa+=r.pa;out+=r.out;tot+=r.tot;if(r.est&&r.pa)semFat++;return{c,r}}).filter(x=>x.r.tot||x.r.pa);
     html+=`<div class="stats"><div class="stat"><small>Parcelado</small><b class="num">${brl(pa)}</b></div><div class="stat"><small>Outro</small><b class="num ${out<0?'neg':''}">${brl(out)}</b></div><div class="stat main"><small>Total ${lab(mi)}</small><b class="num">${brl(tot)}</b></div></div>`;
@@ -238,7 +259,7 @@ function rCons(){const ms=mesesLista();
     html+=`<div class="card"><h2>Mês a mês</h2><div class="tw"><table><tr><th>Mês</th><th>Parcelado</th><th>Outro</th><th>Total</th></tr>${rows}<tr><td><b>Soma</b></td><td class="num"><b>${brl(gp)}</b></td><td class="num"><b>${brl(go)}</b></td><td class="num"><b>${brl(gt)}</b></td></tr></table></div><p class="muted" style="margin:8px 0 0">Toque num mês para ver os cartões.</p></div>`;
     if(!filtro)html+=`<div class="card"><h2>Total por cartão</h2><div class="tw"><table><tr><th>Mês</th>${S.cartoes.map(c=>`<th>${esc(c.nome)}</th>`).join('')}</tr>
       ${ms.map(mi=>`<tr class="click" onclick="mesSel='${mi}';render()"><td><b>${lab(mi)}</b></td>${S.cartoes.map(c=>{const r=calc(mi,c);return`<td class="num">${r.tot?brl(r.tot):'–'}</td>`}).join('')}</tr>`).join('')}</table></div></div>`}
-  $('#tc').innerHTML=html}
+  $('#tc').innerHTML=html;const g=$('#gr'),s=g&&g.querySelector('.sel');if(s)g.scrollLeft=s.offsetLeft-g.clientWidth/2+s.clientWidth/2}
 
 // ---------- Faturas ----------
 function rFat(){const ms=mesesLista();let html='';
@@ -299,7 +320,17 @@ function abrirCfg(){
   <div><label>Fecha dia</label><input type="number" inputmode="numeric" min="1" max="31" value="${c.fecha}" onchange="cfgC('${c.id}','fecha',+this.value)"></div>
   <div><label>Dias p/ vencer</label><input type="number" inputmode="numeric" min="0" max="40" value="${c.venc??10}" onchange="cfgC('${c.id}','venc',+this.value)"></div>
   <div><button class="sm" onclick="delC('${c.id}')">Remover</button></div></div>`).join('')}`;
+  $('#cfgbody').insertAdjacentHTML('beforeend',`<div class="card" style="margin-top:12px;box-shadow:none"><h2>Backups automáticos</h2><p class="muted" style="margin:0 0 8px">A cada alteração salva, o sistema guarda cópias (versão anterior, início e fim de cada dia) por 180 dias.</p><div id="bklist"><button class="sm" onclick="listaBk()">Ver backups</button></div></div>`);
   if(!$('#cfg').open)$('#cfg').showModal()}
+function nomeBk(k){const n=k.replace('bak:','');if(n==='anterior')return'Versão anterior (antes da última alteração)';
+  const[d,t]=n.split(' ');const dd=d.split('-').reverse().join('/');return dd+' · '+(t==='inicio'?'como estava de manhã (antes de mexer)':'último salvamento do dia')}
+async function listaBk(){const el=$('#bklist');el.textContent='Carregando…';
+  try{const r=await req('GET',null,'?backups');el.innerHTML=r.lista.length?r.lista.map(k=>`<div class="bk"><span>${nomeBk(k)}</span><button class="sm" data-k="${esc(k)}" onclick="restaurar(this.dataset.k)">Restaurar</button></div>`).join(''):'Ainda não há backups. Eles aparecem depois da próxima alteração.'}
+  catch(e){el.textContent='Erro: '+e.message}}
+async function restaurar(k){if(!confirm('Restaurar "'+nomeBk(k)+'"? Os dados atuais serão trocados por essa cópia (antes disso o sistema guarda os atuais como versão anterior).'))return;
+  try{const r=await req('GET',null,'?bak='+encodeURIComponent(k));if(!r.texto)throw new Error('Backup vazio');
+    const o=JSON.parse(r.texto);o.rev=S.rev;aplica(o);marca();montaMes();render();abrirCfg();alert('Restaurado.')}
+  catch(e){alert('Não consegui restaurar: '+e.message)}}
 function cfgC(id,k,v){S.cartoes.find(c=>c.id===id)[k]=v;marca();render()}
 function addCartao(){S.cartoes.push({id:uid(),nome:'Novo cartão',fecha:1,venc:10});marca();abrirCfg();render()}
 function delC(id){if(S.parcelados.some(p=>p.cartao===id)){alert('Há parcelados neste cartão. Apague-os antes.');return}

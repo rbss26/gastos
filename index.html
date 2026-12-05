@@ -105,6 +105,9 @@ td input{min-width:96px;text-align:right;padding:6px 8px;min-height:36px}
 .legc{display:flex;gap:14px;font-size:12px;color:var(--mut);margin-top:6px}
 .bk{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--bd);font-size:13px}
 
+.stat.main.bad{background:var(--bad);border-color:var(--bad)}
+.line .nm .dot{width:10px;height:10px}
+.chips .dot{width:10px;height:10px;margin-right:6px}
 /* navegação inferior */
 .tabs{position:fixed;left:0;right:0;bottom:0;z-index:10;background:var(--card);border-top:1px solid var(--bd);display:flex;padding:6px max(8px,env(safe-area-inset-left,0px)) calc(6px + env(safe-area-inset-bottom,0px))}
 .tabs button{flex:1;border:0;background:transparent;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:12px;font-weight:600;color:var(--mut);min-height:52px;border-radius:12px}
@@ -130,12 +133,13 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
  <div class="mes"><button onclick="mover(-1)" aria-label="Mês anterior">‹</button><select id="msel" onchange="mesSel=this.value;render()"></select><button onclick="mover(1)" aria-label="Próximo mês">›</button></div>
 </div></div>
 
-<main><section id="tp" class="hide"></section><section id="tf" class="hide"></section><section id="tc"></section></main>
+<main><section id="tp" class="hide"></section><section id="tf" class="hide"></section><section id="tc"></section><section id="tx" class="hide"></section></main>
 
 <nav class="tabs">
  <button data-t="c" class="on"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Resumo</button>
  <button data-t="f"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/></svg>Faturas</button>
  <button data-t="p"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg>Parcelados</button>
+ <button data-t="x"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v8M9.5 10.5h4a1.5 1.5 0 0 1 0 3h-3"/></svg>Contas</button>
 </nav>
 
 <dialog id="cfg"><h2>Configurações</h2><div id="cfgbody"></div>
@@ -179,7 +183,7 @@ const calc=(mi,c)=>{const pa=parceladoDe(mi,c.id),f=fatDe(mi,c.id);const tot=f==
 // ---------- estado ----------
 const NOVO=()=>({rev:0,inicio:'2026-12',meses:13,
  cartoes:[['BB Fer',1],['MP Fer',1],['NB Fer',3],['Inter Fer',1],['MP Rafa',10],['NB Rafa',4],['NB Mãe',3],['Sicredi Rafa',26]].map(([nome,fecha])=>({id:uid(),nome,fecha,venc:10})),
- parcelados:[],faturas:{}});
+ parcelados:[],faturas:{},fixas:[],fixasMes:{}});
 let S=NOVO(),editId=null,filtro='',mesSel='',formAberto=false;
 const KEY='gastos_dados';
 function aplica(o){S=Object.assign(NOVO(),o||{})}
@@ -226,50 +230,111 @@ function mover(d){const ms=mesesLista();if(mesSel===''){mesSel=String(d>0?ms[0]:
 let aba='c';
 document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{aba=b.dataset.t;
   document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));
-  for(const t of['p','f','c'])$('#t'+t).classList.toggle('hide',t!==aba);scrollTo(0,0);render()});
-function render(){montaMes();if(aba==='p')rParc();else if(aba==='f')rFat();else rCons()}
+  for(const t of['p','f','c','x'])$('#t'+t).classList.toggle('hide',t!==aba);scrollTo(0,0);render()});
+function render(){montaMes();if(aba==='p')rParc();else if(aba==='f')rFat();else if(aba==='x')rContas();else rCons()}
+
+// ---------- Cores e contas fixas ----------
+const CORES={bb:'#eab308',nb:'#9333ea',mp:'#2563eb',inter:'#f97316',sicredi:'#16a34a'};
+const MARCAS=['sicredi','inter','bb','nb','mp'];
+const marcaDe=c=>{const n=(c.nome||'').trim().toLowerCase();return MARCAS.find(k=>n.startsWith(k))||''};
+function clareia(hex,t){const n=parseInt(hex.slice(1),16);const m=v=>Math.round(v+(255-v)*t);
+  return'#'+[m(n>>16&255),m(n>>8&255),m(n&255)].map(v=>v.toString(16).padStart(2,'0')).join('')}
+function corDe(c){if(c.cor)return c.cor;const k=marcaDe(c);if(!k)return'#64748b';
+  const grupo=S.cartoes.filter(x=>!x.cor&&marcaDe(x)===k);const i=Math.max(0,grupo.findIndex(x=>x.id===c.id));   // mesma marca: tons diferentes
+  return clareia(CORES[k],[0,.3,.5,.65][Math.min(i,3)])}
+const dotC=c=>`<span class="dot" style="background:${corDe(c)}"></span>`;
+const COR_FIXA='#94a3b8';
+const fixaBase=(f,mi)=>{if(f.inicio&&mi<idxOf(f.inicio))return 0;if(f.fim&&mi>idxOf(f.fim))return 0;return f.valor||0};
+const fixaVal=(f,mi)=>{const o=(S.fixasMes[ymOf(mi)]||{})[f.id];return o!=null?o:fixaBase(f,mi)};
+const totFixas=(mi,tipo)=>S.fixas.filter(f=>(f.tipo==='entrada')===(tipo==='entrada')).reduce((s,f)=>s+fixaVal(f,mi),0);
+const totCartoes=mi=>S.cartoes.reduce((s,c)=>s+calc(mi,c).tot,0);
 
 // ---------- Gráfico ----------
 const kfmt=v=>v>=1000?(v/1000).toFixed(1).replace('.',',')+'k':String(Math.round(v));
-function grafico(ms,cs){
-  const dados=ms.map(mi=>{let pa=0,tot=0;cs.forEach(c=>{const r=calc(mi,c);pa+=r.pa;tot+=r.tot});return{mi,pa:Math.max(0,Math.min(pa,tot)),out:Math.max(0,tot-pa),tot}});
+function grafico(ms,cs,comFixas){
+  const dados=ms.map(mi=>{const seg=cs.map(c=>({cor:corDe(c),v:Math.max(0,calc(mi,c).tot)}));
+    const fx=comFixas?totFixas(mi,'saida'):0;if(fx>0)seg.push({cor:COR_FIXA,v:fx});
+    return{mi,seg,tot:seg.reduce((s,x)=>s+x.v,0)}});
   const max=Math.max(1,...dados.map(d=>d.tot));const H=110;
+  const leg=cs.map(c=>`<span>${dotC(c)}${esc(c.nome)}</span>`).join('')+(comFixas?`<span><span class="dot" style="background:${COR_FIXA}"></span>Contas fixas</span>`:'');
   return`<div class="card"><h2>Gastos por mês</h2><div class="chart" id="gr">${dados.map(d=>`<div class="col ${String(d.mi)===mesSel?'sel':''}" onclick="mesSel='${d.mi}';render()" title="${lab(d.mi)}: ${brl(d.tot)}">
-   <span class="v num">${d.tot?kfmt(d.tot):''}</span><div class="st" style="height:${d.tot/max*H}px"><i class="b" style="height:${d.out/Math.max(d.tot,1)*100}%"></i><i class="a" style="height:${d.pa/Math.max(d.tot,1)*100}%"></i></div><span class="m">${MES[d.mi%12]}</span></div>`).join('')}</div>
-   <div class="legc"><span><span class="dot" style="background:var(--pri)"></span>Parcelado</span><span><span class="dot" style="background:color-mix(in srgb,var(--pri) 35%,var(--bd))"></span>Outro</span><span style="margin-left:auto">Toque numa barra para ver o mês</span></div></div>`}
+   <span class="v num">${d.tot?kfmt(d.tot):''}</span><div class="st" style="height:${d.tot/max*H}px">${d.seg.filter(x=>x.v>0).map(x=>`<i style="height:${x.v/d.tot*100}%;background:${x.cor}"></i>`).join('')}</div><span class="m">${MES[d.mi%12]}</span></div>`).join('')}</div>
+   <div class="legc" style="flex-wrap:wrap">${leg}</div><p class="muted" style="margin:6px 0 0">Toque numa barra para ver o mês.</p></div>`}
 
 // ---------- Resumo ----------
 function rCons(){const ms=mesesLista();
-  const chips=`<div class="chips"><button class="${filtro?'':'on'}" onclick="filtro='';rCons()">Todos os cartões</button>${S.cartoes.map(c=>`<button class="${filtro===c.id?'on':''}" onclick="filtro='${c.id}';rCons()">${esc(c.nome)}</button>`).join('')}</div>`;
+  const chips=`<div class="chips"><button class="${filtro?'':'on'}" onclick="filtro='';rCons()">Todos os cartões</button>${S.cartoes.map(c=>`<button class="${filtro===c.id?'on':''}" onclick="filtro='${c.id}';rCons()">${dotC(c)}${esc(c.nome)}</button>`).join('')}</div>`;
   const cs=filtro?S.cartoes.filter(c=>c.id===filtro):S.cartoes;
-  let html=chips+grafico(ms,cs);
+  let html=chips+grafico(ms,cs,!filtro);
   if(mesSel!==''){const mi=+mesSel;let pa=0,out=0,tot=0,semFat=0;
     const linhas=cs.map(c=>{const r=calc(mi,c);pa+=r.pa;out+=r.out;tot+=r.tot;if(r.est&&r.pa)semFat++;return{c,r}}).filter(x=>x.r.tot||x.r.pa);
-    html+=`<div class="stats"><div class="stat"><small>Parcelado</small><b class="num">${brl(pa)}</b></div><div class="stat"><small>Outro</small><b class="num ${out<0?'neg':''}">${brl(out)}</b></div><div class="stat main"><small>Total ${lab(mi)}</small><b class="num">${brl(tot)}</b></div></div>`;
+    if(!filtro){const ent=totFixas(mi,'entrada'),fx=totFixas(mi,'saida'),cart=totCartoes(mi),sai=cart+fx,saldo=ent-sai;
+      html+=`<div class="card"><h2>Entrada e saída · ${lab(mi)}</h2><div class="stats" style="margin-bottom:8px"><div class="stat"><small>Entradas</small><b class="num">${brl(ent)}</b></div><div class="stat"><small>Saídas</small><b class="num">${brl(sai)}</b></div><div class="stat main ${saldo<0?'bad':''}"><small>Saldo</small><b class="num">${brl(saldo)}</b></div></div>
+       <div class="line"><span>Cartões</span><span class="vl num">${brl(cart)}</span></div><div class="line"><span>Contas fixas</span><span class="vl num">${brl(fx)}</span></div></div>`}
+    html+=`<h2 style="margin:4px 2px 8px">Cartões</h2><div class="stats"><div class="stat"><small>Parcelado</small><b class="num">${brl(pa)}</b></div><div class="stat"><small>Outro</small><b class="num ${out<0?'neg':''}">${brl(out)}</b></div><div class="stat main"><small>Cartões ${lab(mi)}</small><b class="num">${brl(tot)}</b></div></div>`;
     if(semFat)html+=`<p class="muted" style="margin:-4px 2px 10px">${semFat} cartão(ões) sem fatura lançada: o total mostra só o parcelado.</p>`;
-    html+=`<div class="card"><h2>Por cartão</h2>${linhas.map(({c,r})=>{const base=Math.max(r.tot,r.pa,1);
-      return`<div class="line"><span class="nm">${esc(c.nome)}${r.est?' <span class="pill">sem fatura</span>':''}</span><span class="vl num">${brl(r.tot)}</span>
-       <div class="bar"><i class="p" style="width:${Math.min(100,r.pa/base*100)}%"></i><i class="o" style="width:${Math.max(0,Math.min(100,(r.tot-r.pa)/base*100))}%"></i></div>
-       <div class="leg"><span><span class="dot" style="background:var(--pri)"></span>Parcelado ${brl(r.pa)}</span><span><span class="dot" style="background:color-mix(in srgb,var(--pri) 35%,var(--bd))"></span>Outro ${brl(r.out)}</span></div></div>`}).join('')||'<div class="empty">Nada neste mês ainda.</div>'}</div>`;
+    html+=`<div class="card"><h2>Por cartão</h2>${linhas.map(({c,r})=>{const base=Math.max(r.tot,r.pa,1),cor=corDe(c);
+      return`<div class="line"><span class="nm">${dotC(c)}${esc(c.nome)}${r.est?' <span class="pill">sem fatura</span>':''}</span><span class="vl num">${brl(r.tot)}</span>
+       <div class="bar"><i style="background:${cor};width:${Math.min(100,r.pa/base*100)}%"></i><i style="background:color-mix(in srgb,${cor} 35%,var(--bd));width:${Math.max(0,Math.min(100,(r.tot-r.pa)/base*100))}%"></i></div>
+       <div class="leg"><span><span class="dot" style="background:${cor}"></span>Parcelado ${brl(r.pa)}</span><span><span class="dot" style="background:color-mix(in srgb,${cor} 35%,var(--bd))"></span>Outro ${brl(r.out)}</span></div></div>`}).join('')||'<div class="empty">Nada neste mês ainda.</div>'}</div>`;
     const ps=S.parcelados.map(p=>({p,i:parcelaInfo(p)})).filter(x=>x.i&&mi>=x.i.ini&&mi<=x.i.fim&&(!filtro||x.p.cartao===filtro));
-    if(ps.length)html+=`<div class="card"><h2>Parcelas deste mês</h2>${ps.map(({p,i})=>`<div class="line"><span class="nm">${esc(p.item)} <span class="muted">${mi-i.ini+1}/${p.n} · ${esc(i.c.nome)}</span></span><span class="vl num">${brl(p.valor)}</span></div>`).join('')}</div>`;
+    if(ps.length)html+=`<div class="card"><h2>Parcelas deste mês</h2>${ps.map(({p,i})=>`<div class="line"><span class="nm">${esc(p.item)} <span class="muted">${mi-i.ini+1}/${p.n} · ${dotC(i.c)}${esc(i.c.nome)}</span></span><span class="vl num">${brl(p.valor)}</span></div>`).join('')}</div>`;
   }else{let gp=0,go=0,gt=0;
     const rows=ms.map(mi=>{let pa=0,out=0,tot=0;cs.forEach(c=>{const r=calc(mi,c);pa+=r.pa;out+=r.out;tot+=r.tot});gp+=pa;go+=out;gt+=tot;
       return`<tr class="click" onclick="mesSel='${mi}';render()"><td><b>${lab(mi)}</b></td><td class="num">${brl(pa)}</td><td class="num ${out<0?'neg':''}">${brl(out)}</td><td class="num"><b>${brl(tot)}</b></td></tr>`}).join('');
-    html+=`<div class="card"><h2>Mês a mês</h2><div class="tw"><table><tr><th>Mês</th><th>Parcelado</th><th>Outro</th><th>Total</th></tr>${rows}<tr><td><b>Soma</b></td><td class="num"><b>${brl(gp)}</b></td><td class="num"><b>${brl(go)}</b></td><td class="num"><b>${brl(gt)}</b></td></tr></table></div><p class="muted" style="margin:8px 0 0">Toque num mês para ver os cartões.</p></div>`;
-    if(!filtro)html+=`<div class="card"><h2>Total por cartão</h2><div class="tw"><table><tr><th>Mês</th>${S.cartoes.map(c=>`<th>${esc(c.nome)}</th>`).join('')}</tr>
+    if(!filtro){let se=0,sc=0,sf=0;
+      const er=ms.map(mi=>{const e=totFixas(mi,'entrada'),f=totFixas(mi,'saida'),c=totCartoes(mi),s=e-c-f;se+=e;sc+=c;sf+=f;
+        return`<tr class="click" onclick="mesSel='${mi}';render()"><td><b>${lab(mi)}</b></td><td class="num">${brl(e)}</td><td class="num">${brl(c)}</td><td class="num">${brl(f)}</td><td class="num ${s<0?'neg':''}"><b>${brl(s)}</b></td></tr>`}).join('');
+      html+=`<div class="card"><h2>Entrada e saída por mês</h2><div class="tw"><table><tr><th>Mês</th><th>Entradas</th><th>Cartões</th><th>Contas fixas</th><th>Saldo</th></tr>${er}<tr><td><b>Soma</b></td><td class="num"><b>${brl(se)}</b></td><td class="num"><b>${brl(sc)}</b></td><td class="num"><b>${brl(sf)}</b></td><td class="num"><b>${brl(se-sc-sf)}</b></td></tr></table></div></div>`}
+    html+=`<div class="card"><h2>Cartões mês a mês</h2><div class="tw"><table><tr><th>Mês</th><th>Parcelado</th><th>Outro</th><th>Total</th></tr>${rows}<tr><td><b>Soma</b></td><td class="num"><b>${brl(gp)}</b></td><td class="num"><b>${brl(go)}</b></td><td class="num"><b>${brl(gt)}</b></td></tr></table></div><p class="muted" style="margin:8px 0 0">Toque num mês para ver os detalhes.</p></div>`;
+    if(!filtro)html+=`<div class="card"><h2>Total por cartão</h2><div class="tw"><table><tr><th>Mês</th>${S.cartoes.map(c=>`<th>${dotC(c)}${esc(c.nome)}</th>`).join('')}</tr>
       ${ms.map(mi=>`<tr class="click" onclick="mesSel='${mi}';render()"><td><b>${lab(mi)}</b></td>${S.cartoes.map(c=>{const r=calc(mi,c);return`<td class="num">${r.tot?brl(r.tot):'–'}</td>`}).join('')}</tr>`).join('')}</table></div></div>`}
   $('#tc').innerHTML=html;const g=$('#gr'),s=g&&g.querySelector('.sel');if(s)g.scrollLeft=s.offsetLeft-g.clientWidth/2+s.clientWidth/2}
+
+// ---------- Contas fixas e entradas ----------
+let editFx=null,fxAberto=false;
+function rContas(){
+  const ent=S.fixas.filter(f=>f.tipo==='entrada'),sai=S.fixas.filter(f=>f.tipo!=='entrada');
+  const e=editFx?S.fixas.find(f=>f.id===editFx):null;const aberto=fxAberto||!!e;
+  let html='';
+  if(mesSel!==''){const mi=+mesSel;
+    const bloco=(tit,arr)=>`<div class="card"><h2>${tit} · ${lab(mi)}</h2>${arr.map(f=>{const v=fixaVal(f,mi),ov=(S.fixasMes[ymOf(mi)]||{})[f.id]!=null;
+      return`<div class="fat"><div class="l1"><b>${esc(f.nome)}</b><span class="muted num">${ov?'ajustado · padrão '+brl(fixaBase(f,mi)):'valor padrão'}</span></div><div class="money"><span>R$</span><input inputmode="decimal" placeholder="0,00" value="${v?String(v).replace('.',','):''}" onchange="setFixa(${mi},'${f.id}',this.value)"></div></div>`}).join('')||'<div class="empty">Nada cadastrado aqui.</div>'}
+      <div class="line"><b>Total</b><span class="vl num">${brl(arr.reduce((s,f)=>s+fixaVal(f,mi),0))}</span></div></div>`;
+    html+=bloco('Entradas',ent)+bloco('Contas fixas',sai);
+  }else if(S.fixas.length){const ms=mesesLista();const cols=[...ent,...sai];
+    html+=`<div class="card"><h2>Mês a mês</h2><p class="muted" style="margin:-4px 0 6px">Digite direto para ajustar um mês (ex.: a conta de luz que muda).</p><div class="tw"><table><tr><th>Mês</th>${cols.map(f=>`<th>${f.tipo==='entrada'?'＋':'－'} ${esc(f.nome)}</th>`).join('')}<th>Σ Entradas</th><th>Σ Fixas</th></tr>
+     ${ms.map(mi=>`<tr><td><b>${lab(mi)}</b></td>${cols.map(f=>{const v=fixaVal(f,mi);return`<td><input inputmode="decimal" placeholder="0" value="${v?String(v).replace('.',','):''}" onchange="setFixa(${mi},'${f.id}',this.value)"></td>`}).join('')}<td class="num"><b>${brl(totFixas(mi,'entrada'))}</b></td><td class="num"><b>${brl(totFixas(mi,'saida'))}</b></td></tr>`).join('')}</table></div></div>`}
+  else html+=`<div class="card"><div class="empty">Cadastre suas contas fixas (aluguel, luz, água, carro…) e suas entradas. Elas entram no total de cada mês, separadas dos cartões.</div></div>`;
+  const form=aberto?`<div class="card"><h2>${e?'Editar':'Nova conta fixa ou entrada'}</h2><div class="grid">
+    <div><label for="fn">Nome</label><input id="fn" value="${esc(e?e.nome:'')}" placeholder="Ex.: Aluguel"></div>
+    <div><label for="ft">Tipo</label><select id="ft"><option value="saida" ${e&&e.tipo==='entrada'?'':'selected'}>Conta fixa (saída)</option><option value="entrada" ${e&&e.tipo==='entrada'?'selected':''}>Entrada</option></select></div>
+    <div><label for="fv">Valor por mês (R$)</label><input id="fv" inputmode="decimal" value="${e?String(e.valor).replace('.',','):''}"></div>
+    <div><label for="fi">A partir de (opcional)</label><input id="fi" type="month" value="${e?e.inicio||'':''}"></div>
+    <div><label for="ff">Até (opcional)</label><input id="ff" type="month" value="${e?e.fim||'':''}"></div></div>
+    <div class="form-actions"><button class="pri" onclick="addFixa()">${e?'Atualizar':'Adicionar'}</button><button onclick="editFx=null;fxAberto=false;rContas()">Cancelar</button></div></div>`
+   :`<button class="pri" style="width:100%;margin-bottom:12px" onclick="fxAberto=true;rContas();document.getElementById('fn').focus()">+ Nova conta fixa ou entrada</button>`;
+  const cad=S.fixas.length?`<div class="card"><h2>Cadastradas (${S.fixas.length})</h2>${S.fixas.map(f=>`<div class="line"><span class="nm">${f.tipo==='entrada'?'＋':'－'} ${esc(f.nome)} <span class="muted">${f.inicio?'desde '+lab(idxOf(f.inicio)):''}${f.fim?' até '+lab(idxOf(f.fim)):''}</span></span><span class="vl num">${brl(f.valor)}</span>
+    <div class="row" style="grid-column:1/-1"><button class="sm" onclick="editFx='${f.id}';rContas();scrollTo(0,0)">Editar</button><button class="sm ghost" onclick="delFixa('${f.id}')">Apagar</button></div></div>`).join('')}</div>`:'';
+  $('#tx').innerHTML=form+html+cad}
+function setFixa(mi,id,v){const f=S.fixas.find(x=>x.id===id);const k=ymOf(mi);const n=num(v);S.fixasMes[k]=S.fixasMes[k]||{};
+  if(n==null||n===fixaBase(f,mi))delete S.fixasMes[k][id];else S.fixasMes[k][id]=n;marca();rContas()}
+function addFixa(){const f={nome:$('#fn').value.trim(),tipo:$('#ft').value,valor:num($('#fv').value)||0,inicio:$('#fi').value||'',fim:$('#ff').value||''};
+  if(!f.nome){alert('Digite o nome.');return}
+  if(editFx)Object.assign(S.fixas.find(x=>x.id===editFx),f);else S.fixas.push({id:uid(),...f});
+  editFx=null;fxAberto=false;marca();rContas()}
+function delFixa(id){if(!confirm('Apagar? Os ajustes de meses dessa conta também somem.'))return;
+  S.fixas=S.fixas.filter(f=>f.id!==id);for(const k in S.fixasMes)delete S.fixasMes[k][id];marca();rContas()}
 
 // ---------- Faturas ----------
 function rFat(){const ms=mesesLista();let html='';
   if(mesSel!==''){const mi=+mesSel;
     html=`<div class="card"><h2>Fatura de ${lab(mi)}</h2><p class="muted" style="margin:-4px 0 6px">Digite o total que vem na fatura (já inclui o parcelado).</p>${S.cartoes.map(c=>{const v=fatDe(mi,c.id),pa=parceladoDe(mi,c.id);
-      return`<div class="fat"><div class="l1"><span class="nm"><b>${esc(c.nome)}</b> <span class="muted">fecha dia ${c.fecha}</span></span><span class="muted num">parcelado ${brl(pa)}</span></div>
+      return`<div class="fat" style="border-left:4px solid ${corDe(c)};padding-left:10px"><div class="l1"><span class="nm"><b>${esc(c.nome)}</b> <span class="muted">fecha dia ${c.fecha}</span></span><span class="muted num">parcelado ${brl(pa)}</span></div>
        <div class="money"><span>R$</span><input id="f_${c.id}" inputmode="decimal" placeholder="0,00" value="${v==null?'':String(v).replace('.',',')}" onchange="setFat(${mi},'${c.id}',this.value)"></div>
        ${v!=null?`<div class="muted num" style="margin-top:4px;text-align:right">Outro: <b class="${v-pa<0?'neg':''}">${brl(v-pa)}</b></div>`:''}</div>`}).join('')}</div>`;
   }else{
-    html=`<div class="card"><h2>Faturas</h2><p class="muted" style="margin:-4px 0 6px">Escolha um mês no topo para lançar mais fácil, ou digite direto na tabela.</p><div class="tw"><table><tr><th>Mês</th>${S.cartoes.map(c=>`<th>${esc(c.nome)}</th>`).join('')}</tr>
+    html=`<div class="card"><h2>Faturas</h2><p class="muted" style="margin:-4px 0 6px">Escolha um mês no topo para lançar mais fácil, ou digite direto na tabela.</p><div class="tw"><table><tr><th>Mês</th>${S.cartoes.map(c=>`<th>${dotC(c)}${esc(c.nome)}</th>`).join('')}</tr>
     ${ms.map(mi=>`<tr><td><b>${lab(mi)}</b></td>${S.cartoes.map(c=>{const v=fatDe(mi,c.id);return`<td><input inputmode="decimal" value="${v==null?'':String(v).replace('.',',')}" onchange="setFat(${mi},'${c.id}',this.value)"><span class="sub num">parc. ${brl(parceladoDe(mi,c.id))}</span></td>`}).join('')}</tr>`).join('')}</table></div></div>`}
   $('#tf').innerHTML=html}
 function setFat(mi,cid,v){const k=ymOf(mi);const n=num(v);S.faturas[k]=S.faturas[k]||{};
@@ -297,7 +362,7 @@ function rParc(){
    :`<button class="pri" style="width:100%;margin-bottom:12px" onclick="formAberto=true;rParc();document.getElementById('pi').focus()">+ Nova compra parcelada</button>`;
   $('#tp').innerHTML=form+`<div class="card"><h2>${mesSel!==''?'Parcelas ativas em '+lab(+mesSel):'Todos os parcelados'} (${lista.length})</h2>${lista.map(({p,i})=>{
     const fim=i&&i.fim<agora;const feitas=i?Math.max(0,Math.min(p.n,agora-i.ini+1)):0;
-    return`<div class="item ${fim?'done':''}"><div class="l1"><div><div class="t">${esc(p.item)||'(sem nome)'}</div><div class="muted">${i?esc(i.c.nome):'cartão removido'} · ${p.data?p.data.split('-').reverse().join('/'):''}</div></div>
+    return`<div class="item ${fim?'done':''}"><div class="l1"><div><div class="t">${esc(p.item)||'(sem nome)'}</div><div class="muted">${i?dotC(i.c)+esc(i.c.nome):'cartão removido'} · ${p.data?p.data.split('-').reverse().join('/'):''}</div></div>
      <div style="text-align:right"><div class="t num">${brl(p.valor)}<span class="muted"> ×${p.n}</span></div><div class="muted num">${brl(p.n*p.valor)}</div></div></div>
      ${i?`<div class="prog"><i style="width:${p.n?feitas/p.n*100:0}%"></i></div><div class="row" style="justify-content:space-between"><span class="muted">${fim?'Encerrado':feitas+' de '+p.n+' · faltam '+Math.max(0,p.n-feitas)}</span><span class="muted">${lab(i.ini)} → ${lab(i.fim)}</span></div>`:''}
      <div class="row" style="margin-top:8px"><button class="sm" onclick="editId='${p.id}';rParc();scrollTo(0,0)">Editar</button><button class="sm ghost" onclick="delParc('${p.id}')">Apagar</button></div></div>`}).join('')||'<div class="empty">Nenhuma compra aqui.</div>'}</div>`;
@@ -318,6 +383,7 @@ function abrirCfg(){
   <p class="muted">Compra no dia do fechamento ou depois cai na fatura seguinte. "Dias p/ vencer" define em que mês a fatura é paga (fechamento + dias).</p>
   ${S.cartoes.map(c=>`<div class="grid" style="margin-bottom:10px;align-items:end"><div><label>Cartão</label><input value="${esc(c.nome)}" onchange="cfgC('${c.id}','nome',this.value)"></div>
   <div><label>Fecha dia</label><input type="number" inputmode="numeric" min="1" max="31" value="${c.fecha}" onchange="cfgC('${c.id}','fecha',+this.value)"></div>
+  <div><label>Cor</label><input type="color" value="${corDe(c)}" onchange="cfgC('${c.id}','cor',this.value)"></div>
   <div><label>Dias p/ vencer</label><input type="number" inputmode="numeric" min="0" max="40" value="${c.venc??10}" onchange="cfgC('${c.id}','venc',+this.value)"></div>
   <div><button class="sm" onclick="delC('${c.id}')">Remover</button></div></div>`).join('')}`;
   $('#cfgbody').insertAdjacentHTML('beforeend',`<div class="card" style="margin-top:12px;box-shadow:none"><h2>Backups automáticos</h2><p class="muted" style="margin:0 0 8px">A cada alteração salva, o sistema guarda cópias (versão anterior, início e fim de cada dia) por 180 dias.</p><div id="bklist"><button class="sm" onclick="listaBk()">Ver backups</button></div></div>`);

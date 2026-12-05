@@ -298,10 +298,10 @@ function rContas(){
   const e=editFx?S.fixas.find(f=>f.id===editFx):null;const aberto=fxAberto||!!e;
   let html='';
   if(mesSel!==''){const mi=+mesSel;
-    const bloco=(tit,arr)=>`<div class="card"><h2>${tit} · ${lab(mi)}</h2>${arr.map(f=>{const v=fixaVal(f,mi),ov=(S.fixasMes[ymOf(mi)]||{})[f.id]!=null;
+    const bloco=(tit,arr,tipo)=>`<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:10px"><h2 style="margin:0">${tit} · ${lab(mi)}</h2>${arr.length?`<button class="sm" onclick="copiaMes('${tipo}')">Copiar mês passado</button>`:''}</div>${arr.map(f=>{const v=fixaVal(f,mi),ov=(S.fixasMes[ymOf(mi)]||{})[f.id]!=null;
       return`<div class="fat"><div class="l1"><b>${esc(f.nome)}</b><span class="muted num">${ov?'ajustado · padrão '+brl(fixaBase(f,mi)):'valor padrão'}</span></div><div class="money"><span>R$</span><input inputmode="decimal" placeholder="0,00" value="${v?String(v).replace('.',','):''}" onchange="setFixa(${mi},'${f.id}',this.value)"></div></div>`}).join('')||'<div class="empty">Nada cadastrado aqui.</div>'}
       <div class="line"><b>Total</b><span class="vl num">${brl(arr.reduce((s,f)=>s+fixaVal(f,mi),0))}</span></div></div>`;
-    html+=bloco('Entradas',ent)+bloco('Contas fixas',sai);
+    html+=bloco('Entradas',ent,'entrada')+bloco('Contas fixas',sai,'saida');
   }else if(S.fixas.length){const ms=mesesLista();const cols=[...ent,...sai];
     html+=`<div class="card"><h2>Mês a mês</h2><p class="muted" style="margin:-4px 0 6px">Digite direto para ajustar um mês (ex.: a conta de luz que muda).</p><div class="tw"><table><tr><th>Mês</th>${cols.map(f=>`<th>${f.tipo==='entrada'?'＋':'－'} ${esc(f.nome)}</th>`).join('')}<th>Σ Entradas</th><th>Σ Fixas</th></tr>
      ${ms.map(mi=>`<tr><td><b>${lab(mi)}</b></td>${cols.map(f=>{const v=fixaVal(f,mi);return`<td><input inputmode="decimal" placeholder="0" value="${v?String(v).replace('.',','):''}" onchange="setFixa(${mi},'${f.id}',this.value)"></td>`}).join('')}<td class="num"><b>${brl(totFixas(mi,'entrada'))}</b></td><td class="num"><b>${brl(totFixas(mi,'saida'))}</b></td></tr>`).join('')}</table></div></div>`}
@@ -319,6 +319,13 @@ function rContas(){
   $('#tx').innerHTML=form+html+cad}
 function setFixa(mi,id,v){const f=S.fixas.find(x=>x.id===id);const k=ymOf(mi);const n=num(v);S.fixasMes[k]=S.fixasMes[k]||{};
   if(n==null||n===fixaBase(f,mi))delete S.fixasMes[k][id];else S.fixasMes[k][id]=n;marca();rContas()}
+function copiaMes(tipo){const mi=+mesSel,k=ymOf(mi);
+  const arr=S.fixas.filter(f=>(f.tipo==='entrada')===(tipo==='entrada'));
+  const tem=arr.some(f=>(S.fixasMes[k]||{})[f.id]!=null);
+  if(tem&&!confirm('Este mês já tem valores ajustados. Substituir pelos de '+lab(mi-1)+'?'))return;
+  S.fixasMes[k]=S.fixasMes[k]||{};
+  arr.forEach(f=>{const v=fixaVal(f,mi-1);if(v===fixaBase(f,mi))delete S.fixasMes[k][f.id];else S.fixasMes[k][f.id]=v});
+  marca();rContas()}
 function addFixa(){const f={nome:$('#fn').value.trim(),tipo:$('#ft').value,valor:num($('#fv').value)||0,inicio:$('#fi').value||'',fim:$('#ff').value||''};
   if(!f.nome){alert('Digite o nome.');return}
   if(editFx)Object.assign(S.fixas.find(x=>x.id===editFx),f);else S.fixas.push({id:uid(),...f});
